@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'unsafe-inline'" />
+  <title>CodeSense</title>
+  <style>
+    /* ── Reset & Base ───────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 400px;
+      height: 120px;
+      overflow: hidden;
+      background: transparent;  /* Electron transparent window */
+      -webkit-app-region: no-drag;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    /* ── Outer Container ────────────────────────────────────────────────────── */
+    #container {
+      width: 400px;
+      min-height: 72px;
+      padding: 12px 14px 10px;
+      background: rgba(26, 26, 26, 0.92); /* #1a1a1a at ~90% opacity */
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      /* Hidden by default; shown when an insight arrives */
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+    }
+
+    #container.visible {
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+
+    #container.slide-out {
+      opacity: 0;
+      transform: translateY(12px);
+      transition: opacity 0.4s ease, transform 0.4s ease;
+    }
+
+    /* ── Header Row ─────────────────────────────────────────────────────────── */
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Pulsing status dot */
+    #status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #555; /* default: disconnected */
+      transition: background 0.3s ease;
+    }
+
+    #status-dot.connected {
+      background: #22c55e; /* green */
+      box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7);
+      animation: pulse-dot 2s infinite;
+    }
+
+    #status-dot.disconnected {
+      background: #ef4444; /* red */
+      animation: none;
+      box-shadow: none;
+    }
+
+    @keyframes pulse-dot {
+      0%   { box-shadow: 0 0 0 0   rgba(34, 197, 94, 0.7); }
+      70%  { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0);   }
+      100% { box-shadow: 0 0 0 0   rgba(34, 197, 94, 0);   }
+    }
+
+    .brand {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: rgba(255, 255, 255, 0.4);
+      text-transform: uppercase;
+      flex: 1;
+    }
+
+    /* ── Insight Card ───────────────────────────────────────────────────────── */
+    #insight-card {
+      display: none; /* hidden until first insight */
+    }
+
+    #insight-card.visible {
+      display: block;
+    }
+
+    .insight-body {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    /* Coloured pill badge for insight type */
+    #insight-type {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    /* Colour variants per insight type */
+    #insight-card.type-bug      #insight-type { background: #dc2626; color: #fff; }
+    #insight-card.type-security #insight-type { background: #f97316; color: #fff; }
+    #insight-card.type-performance #insight-type { background: #8b5cf6; color: #fff; }
+    #insight-card.type-suggestion  #insight-type { background: #3b82f6; color: #fff; }
+
+    #insight-text {
+      font-size: 12px;
+      line-height: 1.45;
+      color: rgba(255, 255, 255, 0.88);
+      flex: 1;
+    }
+
+    /* ── Voice Caption ──────────────────────────────────────────────────────── */
+    #insight-caption {
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.35);
+      font-style: italic;
+      display: none;
+      margin-top: 2px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    #insight-caption.visible {
+      display: block;
+    }
+
+    /* ── Slide-in animation ─────────────────────────────────────────────────── */
+    @keyframes slide-in-up {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    #container.slide-in {
+      animation: slide-in-up 0.3s ease forwards;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="container">
+
+    <!-- Header: status dot + brand name -->
+    <div class="header">
+      <div id="status-dot" title="Initialising..."></div>
+      <span class="brand">CodeSense</span>
+    </div>
+
+    <!-- Insight card: shown when the agent fires an insight -->
+    <div id="insight-card">
+      <div class="insight-body">
+        <span id="insight-type">INFO</span>
+        <span id="insight-text"></span>
+      </div>
+      <!-- Voice/TTS caption line -->
+      <div id="insight-caption"></div>
+    </div>
+
+  </div>
+
+  <!--
+    renderer.js is an ES module. Electron loads it from the renderer process.
+    It imports capture.js via a relative ES module import.
+  -->
+  <script type="module" src="./renderer.js"></script>
+
+</body>
+</html>

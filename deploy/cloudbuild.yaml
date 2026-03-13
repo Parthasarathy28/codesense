@@ -1,0 +1,91 @@
+# CodeSense - Google Cloud Build Configuration
+#
+# Triggered automatically on git push to main branch (set up in GCP Console
+# or via: gcloud builds triggers create github ...)
+#
+# Pipeline:
+#   1. Build Docker image from backend/
+#   2. Push to Artifact Registry
+#   3. Deploy to Cloud Run (zero-downtime rolling update)
+#
+# Required IAM roles for the Cloud Build service account:
+#   - roles/run.admin
+#   - roles/iam.serviceAccountUser
+#   - roles/artifactregistry.writer
+#   - roles/secretmanager.secretAccessor
+
+steps:
+  # ── Step 1: Build the Docker image ──────────────────────────────────────────
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'build-image'
+    args:
+      - 'build'
+      - '--tag'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/codesense-backend:${SHORT_SHA}'
+      - '--tag'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/codesense-backend:latest'
+      - '--cache-from'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/codesense-backend:latest'
+      - '--file'
+      - 'backend/Dockerfile'
+      - 'backend/'
+    # Build from the repo root so the build context is backend/
+    dir: '.'
+
+  # ── Step 2: Push the image to Artifact Registry ──────────────────────────────
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'push-image'
+    args:
+      - 'push'
+      - '--all-tags'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/codesense-backend'
+    waitFor: ['build-image']
+
+  # ── Step 3: Deploy to Cloud Run ──────────────────────────────────────────────
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'deploy-cloud-run'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - 'codesense-backend'
+      - '--image'
+      - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/codesense-backend:${SHORT_SHA}'
+      - '--region'
+      - '${_REGION}'
+      - '--platform'
+      - 'managed'
+      - '--memory'
+      - '2Gi'
+      - '--cpu'
+      - '2'
+      - '--concurrency'
+      - '10'
+      - '--max-instances'
+      - '5'
+      - '--allow-unauthenticated'
+      # Pull secrets from Secret Manager at deploy time
+      - '--set-secrets'
+      - 'GEMINI_API_KEY=gemini-api-key:latest,GOOGLE_CLOUD_PROJECT=gcp-project-id:latest'
+      - '--set-env-vars'
+      - 'PUBSUB_TOPIC=codesense-frames,FIRESTORE_COLLECTION=insights'
+      # Enable WebSocket support (HTTP/2 and long-lived connections)
+      - '--session-affinity'
+      - '--timeout'
+      - '3600'
+    waitFor: ['push-image']
+
+# ── Substitutions (override at trigger creation time) ─────────────────────────
+substitutions:
+  _REGION: 'us-central1'
+  _AR_REPO: 'codesense'
+
+# ── Build Options ──────────────────────────────────────────────────────────────
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: 'E2_HIGHCPU_8'  # Faster builds
+
+# Store the built image so Cloud Build knows what was produced
+images:
+  - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/codesense-backend:${SHORT_SHA}'
+  - '${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/codesense-backend:latest'

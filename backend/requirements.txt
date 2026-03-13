@@ -1,0 +1,27 @@
+# CodeSense Backend Dependencies
+# Install with: pip install -r requirements.txt
+
+# ── Web Framework ──────────────────────────────────────────────────────────────
+fastapi==0.111.0
+uvicorn[standard]==0.29.0
+websockets==12.0
+
+# ── Google Cloud ───────────────────────────────────────────────────────────────
+google-cloud-pubsub==2.21.1
+google-cloud-firestore==2.16.0
+
+# ── Gemini / Vertex AI SDK ─────────────────────────────────────────────────────
+# google-genai is the new unified SDK for Gemini API (replaces google-generativeai)
+google-genai==0.7.0
+
+# ── Google Agent Development Kit ──────────────────────────────────────────────
+google-adk==0.1.0
+
+# ── Utilities ─────────────────────────────────────────────────────────────────
+python-dotenv==1.0.1
+pillow==10.3.0          # Image processing helpers (resize, format conversion)
+numpy==1.26.4           # Frame diff computations if done server-side
+
+# ── Type Stubs (optional, for IDE support) ───────────────────────────────────
+# Uncomment if you want type checking:
+# types-Pillow

@@ -1,0 +1,91 @@
+# CodeSense - Cloud Run Service Definition (YAML format)
+#
+# Deploy with:
+#   gcloud run services replace deploy/cloudrun.yaml --region us-central1
+#
+# Or use cloudbuild.yaml for automated CI/CD deployments.
+
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: codesense-backend
+  labels:
+    app: codesense
+    environment: production
+
+spec:
+  template:
+    metadata:
+      annotations:
+        # Minimum instances: keep 1 warm to avoid cold-start WebSocket drops
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "5"
+        # Enable session affinity for WebSocket stickiness
+        run.googleapis.com/sessionAffinity: "true"
+        # CPU is always allocated (not throttled between requests) — required
+        # for the Pub/Sub background subscriber task
+        run.googleapis.com/cpu-throttling: "false"
+
+    spec:
+      # Long timeout for persistent WebSocket connections
+      timeoutSeconds: 3600
+      containerConcurrency: 10
+
+      serviceAccountName: codesense-sa@PROJECT_ID.iam.gserviceaccount.com
+
+      containers:
+        - image: us-central1-docker.pkg.dev/PROJECT_ID/codesense/codesense-backend:latest
+          name: codesense-backend
+
+          ports:
+            - containerPort: 8080
+              name: http1
+
+          resources:
+            limits:
+              memory: 2Gi
+              cpu: "2"
+
+          env:
+            # Non-sensitive config
+            - name: PORT
+              value: "8080"
+            - name: PUBSUB_TOPIC
+              value: "codesense-frames"
+            - name: FIRESTORE_COLLECTION
+              value: "insights"
+
+            # Sensitive values from Secret Manager
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: gemini-api-key
+                  key: latest
+
+            - name: GOOGLE_CLOUD_PROJECT
+              valueFrom:
+                secretKeyRef:
+                  name: gcp-project-id
+                  key: latest
+
+          # Startup probe — Cloud Run waits for this before sending traffic
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 10
+
+          # Liveness probe — restarts the container if health check fails
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 30
+            failureThreshold: 3
+
+  traffic:
+    # 100% traffic to the latest revision
+    - percent: 100
+      latestRevision: true
