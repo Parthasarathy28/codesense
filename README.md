@@ -1,12 +1,14 @@
 # CodeSense
 
+![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg) ![Gemini 2.0 Flash](https://img.shields.io/badge/Gemini-2.0%20Flash-4285F4?logo=googlegemini&logoColor=white) ![Cloud Run](https://img.shields.io/badge/Google%20Cloud-Run%20%C2%B7%20Pub%2FSub%20%C2%B7%20Firestore-34A853?logo=googlecloud&logoColor=white) ![Electron](https://img.shields.io/badge/Electron-overlay-47848F?logo=electron&logoColor=white)
+
 CodeSense is an AI-powered desktop agent that watches your screen in real-time using Gemini's vision capabilities and proactively speaks up when it detects bugs, security vulnerabilities, or improvement opportunities — without you having to ask. It runs as a lightweight, transparent overlay that never steals focus from your editor, silently watching your code and interrupting only when something genuinely important demands attention.
 
 ## Architecture
 
 CodeSense consists of an Electron overlay app that captures your screen at 2fps, diffs frames to detect meaningful changes, and streams JPEG frames over WebSocket to a Python FastAPI backend running on Cloud Run. The backend publishes frames to a Pub/Sub topic for durable buffering, then feeds them to a Google ADK agent that invokes Gemini 2.0 Flash to analyse the screenshots. Insights are logged to Firestore and streamed back to the Electron overlay, which displays them as auto-dismissing card notifications in the bottom-right corner of your screen.
 
-See [docs/architecture.svg](docs/architecture.svg) for the full system diagram.
+![CodeSense architecture](docs/architecture.svg)
 
 ```
 Electron Overlay (capture.js)
@@ -222,3 +224,7 @@ The insight auto-dismisses after 8 seconds. The interaction is also logged to yo
 | Database | Google Cloud Firestore (native mode) |
 | Container Registry | Google Artifact Registry |
 | Deployment | Google Cloud Run + Cloud Build |
+
+## License
+
+[MIT](LICENSE) © 2026 Parthasarathi P
